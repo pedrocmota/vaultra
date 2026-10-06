@@ -345,5 +345,6 @@ export const ptBR = {
   'clipboard.copied': '{n} item(ns) copiado(s)',
   'clipboard.nothing': 'Nada para colar',
   'clipboard.noTarget': 'Entre em uma pasta para colar',
-  'clipboard.intoItself': 'Não é possível copiar uma pasta para dentro dela mesma'
+  'clipboard.intoItself': 'Não é possível copiar uma pasta para dentro dela mesma',
+  'move.intoItself': 'Não é possível mover uma pasta para dentro dela mesma'
 } as const

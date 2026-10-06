@@ -346,5 +346,6 @@ export const en: Record<keyof typeof ptBR, string> = {
   'clipboard.copied': '{n} item(s) copied',
   'clipboard.nothing': 'Nothing to paste',
   'clipboard.noTarget': 'Open a folder to paste into',
-  'clipboard.intoItself': 'A folder cannot be copied into itself'
+  'clipboard.intoItself': 'A folder cannot be copied into itself',
+  'move.intoItself': 'A folder cannot be moved into itself'
 }

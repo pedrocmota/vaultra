@@ -205,3 +205,34 @@ export function parentLocal(path: string): string {
 
   return index >= 0 ? trimmed.slice(0, index) : trimmed
 }
+
+const DRIVE_PATTERN = /^[A-Za-z]:$/
+
+export function parentLocalDir(path: string): string | null {
+  if (!path) {
+    return null
+  }
+
+  const trimmed = path.replace(/[\\/]+$/, '')
+  const index = trimmed.lastIndexOf('\\')
+
+  if (index < 0 || DRIVE_PATTERN.test(trimmed)) {
+    return ''
+  }
+
+  const parent = trimmed.slice(0, index)
+
+  return DRIVE_PATTERN.test(parent) ? `${parent}\\` : parent
+}
+
+export function parentRemoteDir(path: string): string | null {
+  if (!path || path === '/') {
+    return null
+  }
+
+  return parentRemote(path)
+}
+
+export function parentDir(side: 'local' | 'remote', path: string): string | null {
+  return side === 'remote' ? parentRemoteDir(path) : parentLocalDir(path)
+}

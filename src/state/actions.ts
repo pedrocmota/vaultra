@@ -26,6 +26,7 @@ import {
   joinLocal,
   joinRemote,
   normalizeLocal,
+  parentDir,
   parentLocal,
   parentRemote,
   relativeLocal,
@@ -463,28 +464,10 @@ export async function goUp(tabId: string, side: PaneSide) {
     return
   }
 
-  const path = tab[side].path
+  const parent = parentDir(side, tab[side].path)
 
-  if (side === 'remote') {
-    if (!path || path === '/') {
-      return
-    }
-
-    await navigate(tabId, side, parentRemote(path))
-  } else {
-    if (!path) {
-      return
-    }
-
-    const trimmed = path.replace(/[\\/]+$/, '')
-    const index = trimmed.lastIndexOf('\\')
-
-    if (index < 0 || /^[A-Za-z]:$/.test(trimmed)) {
-      await navigate(tabId, side, '')
-    } else {
-      const parent = trimmed.slice(0, index)
-      await navigate(tabId, side, /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent)
-    }
+  if (parent !== null) {
+    await navigate(tabId, side, parent)
   }
 }
 
@@ -932,6 +915,146 @@ export async function renameEntry(tabId: string, side: PaneSide, entry: Entry, n
   } catch (error) {
     toastError(error)
   }
+}
+
+interface ExistingEntry {
+  path: string,
+  isDir: boolean
+}
+
+interface MoveItem {
+  entry: Entry,
+  destination: string,
+  replaces: ExistingEntry | null
+}
+
+function samePath(side: PaneSide, a: string, b: string): boolean {
+  return side === 'remote' ? a === b : normalizeLocal(a) === normalizeLocal(b)
+}
+
+function containsPath(side: PaneSide, dir: string, path: string): boolean {
+  return side === 'remote' ? relativeRemote(dir, path) !== null : relativeLocal(dir, path) !== null
+}
+
+function nameKey(side: PaneSide, name: string): string {
+  return side === 'remote' ? name : name.toLowerCase()
+}
+
+async function listExisting(
+  tab: Tab,
+  side: PaneSide,
+  dir: string
+): Promise<Map<string, ExistingEntry>> {
+  const listing = side === 'remote'
+    ? await api.remoteList(tab.sessionId as string, dir)
+    : await api.localList(dir, true)
+
+  const existing = new Map<string, ExistingEntry>()
+
+  for (const entry of listing.entries) {
+    existing.set(nameKey(side, entry.name), {path: entry.path, isDir: entry.kind === 'dir'})
+  }
+
+  return existing
+}
+
+async function moveItem(tab: Tab, side: PaneSide, item: MoveItem) {
+  if (side === 'remote') {
+    const sessionId = tab.sessionId as string
+
+    if (item.replaces) {
+      await api.remoteDelete(sessionId, [item.replaces])
+    }
+
+    await api.remoteRename(sessionId, item.entry.path, item.destination)
+
+    return
+  }
+
+  if (item.replaces) {
+    await api.localDelete([item.replaces.path])
+  }
+
+  await api.localRename(item.entry.path, item.destination)
+}
+
+async function runMove(tabId: string, side: PaneSide, items: MoveItem[]) {
+  const tab = tabById(tabId)
+
+  if (!tab) {
+    return
+  }
+
+  store.getState().updatePane(tabId, side, {loading: true})
+
+  try {
+    for (const item of items) {
+      await moveItem(tab, side, item)
+    }
+  } catch (error) {
+    toastError(error)
+  }
+
+  await refresh(tabId, side)
+}
+
+export async function moveEntries(
+  tabId: string,
+  side: PaneSide,
+  entries: Entry[],
+  destDir: string
+) {
+  const tab = tabById(tabId)
+
+  if (!tab || entries.length === 0 || !destDir || (side === 'remote' && !tab.sessionId)) {
+    return
+  }
+
+  const parentOf = side === 'remote' ? parentRemote : parentLocal
+  const join = side === 'remote' ? joinRemote : joinLocal
+  const movable = entries.filter((entry) => !samePath(side, parentOf(entry.path), destDir))
+
+  if (movable.length === 0) {
+    return
+  }
+
+  if (movable.some((entry) => isDirLike(entry) && containsPath(side, entry.path, destDir))) {
+    store.getState().pushToast(t('move.intoItself'), 'info')
+
+    return
+  }
+
+  let existing: Map<string, ExistingEntry>
+
+  try {
+    existing = await listExisting(tab, side, destDir)
+  } catch (error) {
+    toastError(error)
+
+    return
+  }
+
+  const items: MoveItem[] = movable.map((entry) => ({
+    entry,
+    destination: join(destDir, entry.name),
+    replaces: existing.get(nameKey(side, entry.name)) ?? null
+  }))
+
+  const conflicts = items.filter((item) => item.replaces !== null).length
+
+  if (conflicts === 0) {
+    await runMove(tabId, side, items)
+
+    return
+  }
+
+  store.getState().openDialog({
+    kind: 'confirm',
+    title: t('dialog.replaceTitle'),
+    message: t('dialog.replaceConfirm', {n: conflicts}),
+    confirmLabel: t('dialog.replace'),
+    onConfirm: () => runMove(tabId, side, items)
+  })
 }
 
 export async function deleteEntries(tabId: string, side: PaneSide, entries: Entry[]) {

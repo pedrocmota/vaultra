@@ -6,8 +6,10 @@ export interface DropTarget {
   destDir?: string
 }
 
+export type DropAcceptor = (pane: HTMLElement, folderRow: HTMLElement | null) => boolean
+
 export interface DropHighlighter {
-  update: (target: Element | null, accept: (pane: HTMLElement) => boolean) => void,
+  update: (target: Element | null, accept: DropAcceptor) => void,
   clear: () => void
 }
 
@@ -46,10 +48,11 @@ export function createDropHighlighter(): DropHighlighter {
     row = null
   }
 
-  const update = (target: Element | null, accept: (pane: HTMLElement) => boolean) => {
+  const update = (target: Element | null, accept: DropAcceptor) => {
     const pane = paneOf(target)
-    const accepted = pane && accept(pane) ? pane.querySelector('.filelist') : null
-    const nextRow = accepted ? folderRowOf(target) : null
+    const folderRow = folderRowOf(target)
+    const accepted = pane && accept(pane, folderRow) ? pane.querySelector('.filelist') : null
+    const nextRow = accepted ? folderRow : null
     const nextList = nextRow ? null : accepted
 
     if (nextList !== list) {

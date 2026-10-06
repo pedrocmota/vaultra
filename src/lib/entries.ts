@@ -17,6 +17,8 @@ export interface Entry {
   hidden: boolean
 }
 
+export const PARENT_CURSOR = '..'
+
 export type SortKey = 'name' | 'size' | 'mtime' | 'permissions' | 'owner' | 'target'
 export type SortDirection = 'asc' | 'desc'
 

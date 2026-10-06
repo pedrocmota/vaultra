@@ -1,15 +1,17 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {paneKeymap, type PaneCommand} from '@/keybindings'
 import {api} from '@/lib/api'
-import {createDropHighlighter, resolveDropTarget} from '@/lib/dropTarget'
+import {createDropHighlighter, resolveDropTarget, type DropAcceptor} from '@/lib/dropTarget'
 import {
   filterEntries,
   isDirLike,
   isLink,
+  PARENT_CURSOR,
   sortEntries,
   type Entry,
   type SortKey
 } from '@/lib/entries'
+import {parentDir} from '@/lib/format'
 import {isTextInput, type CommandHandlers} from '@/lib/keymap'
 import {
   copyUrls,
@@ -19,6 +21,7 @@ import {
   goHistory,
   goToTarget,
   goUp,
+  moveEntries,
   navigate,
   openEntry,
   refresh,
@@ -232,14 +235,28 @@ export function Pane({tabId, side, style}: Props) {
   }
 
   const commandHandlers = (): CommandHandlers<PaneCommand> => {
-    const index = pane?.cursor ? visible.findIndex((e) => e.path === pane.cursor) : -1
+    const hasParent = pane ? parentDir(side, pane.path) !== null : false
+    const atParent = hasParent && pane?.cursor === PARENT_CURSOR
+    const index =
+      pane?.cursor && !atParent ? visible.findIndex((e) => e.path === pane.cursor) : -1
+
     const last = visible.length - 1
     const selection = currentSelection()
     const single = selection.length === 1 ? selection[0] : null
     const moveCursor = (next: number, extend: boolean) => {
+      if (!pane) {
+        return
+      }
+
+      if (next < 0 && hasParent && !extend) {
+        select([], PARENT_CURSOR)
+
+        return
+      }
+
       const entry = visible[Math.max(0, Math.min(last, next))]
 
-      if (!entry || !pane) {
+      if (!entry) {
         return
       }
 
@@ -262,7 +279,13 @@ export function Pane({tabId, side, style}: Props) {
       selectToLast: () => moveCursor(last, true),
       selectPageDown: () => moveCursor(index + PAGE_SIZE, true),
       selectPageUp: () => moveCursor(index - PAGE_SIZE, true),
-      open: () => index >= 0 && openEntry(tabId, side, visible[index]),
+      open: () => {
+        if (atParent) {
+          return goUp(tabId, side)
+        }
+
+        return index >= 0 && openEntry(tabId, side, visible[index])
+      },
       goUp: () => goUp(tabId, side),
       delete: () => selection.length > 0 && actions.remove(selection),
       rename: () => single && actions.rename(single),
@@ -296,8 +319,18 @@ export function Pane({tabId, side, style}: Props) {
   const onDragEntries = (event: React.MouseEvent, entries: Entry[]) => {
     const label = entries.length === 1 ? entries[0].name : t('status.items', {n: entries.length})
     const highlight = createDropHighlighter()
-    const acceptsDrop = (pane: HTMLElement) =>
-      pane.dataset.tab === tabId && pane.dataset.side !== side
+    const dragged = new Set(entries.map((entry) => entry.path))
+    const acceptsDrop: DropAcceptor = (pane, folderRow) => {
+      if (pane.dataset.tab !== tabId) {
+        return false
+      }
+
+      if (pane.dataset.side !== side) {
+        return true
+      }
+
+      return folderRow !== null && !dragged.has(folderRow.dataset.path ?? '')
+    }
     beginEntryDrag(
       event,
       label,
@@ -305,11 +338,15 @@ export function Pane({tabId, side, style}: Props) {
         highlight.clear()
         const drop = resolveDropTarget(target)
 
-        if (!drop || drop.tabId !== tabId || drop.side === side) {
+        if (!drop || drop.tabId !== tabId) {
           return
         }
 
-        void transferEntries(tabId, side, entries, {destDir: drop.destDir})
+        if (drop.side !== side) {
+          void transferEntries(tabId, side, entries, {destDir: drop.destDir})
+        } else if (drop.destDir && !dragged.has(drop.destDir)) {
+          void moveEntries(tabId, side, entries, drop.destDir)
+        }
       },
       (target) => highlight.update(target, acceptsDrop),
       () => {
@@ -434,7 +471,9 @@ export function Pane({tabId, side, style}: Props) {
             : undefined
         }
         showPermissions={isRemote}
+        parentPath={parentDir(side, pane.path)}
         onOpen={(entry) => void openEntry(tabId, side, entry)}
+        onOpenParent={() => void goUp(tabId, side)}
         onSelect={select}
         onSort={(key: SortKey) =>
           updatePane(tabId, side, (p) => ({

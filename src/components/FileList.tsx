@@ -2,11 +2,11 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import {useVirtualizer} from '@tanstack/react-virtual'
 import {startMouseDrag} from '@/lib/drag'
 import type {Entry, SortKey, SortSpec} from '@/lib/entries'
-import {isDirLike, isLink} from '@/lib/entries'
+import {isDirLike, isLink, PARENT_CURSOR} from '@/lib/entries'
 import {formatBytes, formatDate, formatPermissions} from '@/lib/format'
 import {requestIcons} from '@/state/icons'
 import {useStore, useT, type ColumnWidths, type PaneSide} from '@/state/store'
-import {EntryIcon} from './Icons'
+import {EntryIcon, FolderIcon} from './Icons'
 
 interface Props {
   tabId: string,
@@ -21,7 +21,9 @@ interface Props {
   emptyText: string,
   emptyAction?: {label: string, onClick: () => void},
   showPermissions: boolean,
+  parentPath: string | null,
   onOpen: (entry: Entry) => void,
+  onOpenParent: () => void,
   onSelect: (selected: string[], cursor: string | null) => void,
   onSort: (key: SortKey) => void,
   onResize: (column: keyof ColumnWidths, width: number) => void,
@@ -30,6 +32,7 @@ interface Props {
 }
 
 const ROW_HEIGHT = 24
+const PARENT_ROW_LABEL = '..'
 const DRAG_THRESHOLD = 3
 const AUTO_SCROLL_INTERVAL_MS = 50
 
@@ -74,9 +77,10 @@ export function FileList(props: Props) {
   const anchorRef = useRef<string | null>(null)
   const selectedSet = new Set(selected)
   const [marquee, setMarquee] = useState<Box | null>(null)
-
+  const parentRows = props.parentPath === null ? 0 : 1
+  const parentSelected = parentRows > 0 && cursor === PARENT_CURSOR
   const virtualizer = useVirtualizer({
-    count: entries.length,
+    count: entries.length + parentRows,
     getScrollElement: () => bodyRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 24
@@ -94,12 +98,18 @@ export function FileList(props: Props) {
       return
     }
 
+    if (cursor === PARENT_CURSOR) {
+      virtualizer.scrollToIndex(0, {align: 'auto'})
+
+      return
+    }
+
     const index = entries.findIndex((e) => e.path === cursor)
 
     if (index >= 0) {
-      virtualizer.scrollToIndex(index, {align: 'auto'})
+      virtualizer.scrollToIndex(index + parentRows, {align: 'auto'})
     }
-  }, [cursor, entries, virtualizer])
+  }, [cursor, entries, parentRows, virtualizer])
 
   const handleClick = useCallback(
     (event: React.MouseEvent, entry: Entry) => {
@@ -196,8 +206,8 @@ export function FileList(props: Props) {
       setMarquee(
         {top, left: Math.min(x, origin.x), width: Math.abs(x - origin.x), height: bottom - top}
       )
-      const first = Math.floor(top / ROW_HEIGHT)
-      const last = Math.min(entries.length - 1, Math.floor(bottom / ROW_HEIGHT))
+      const first = Math.max(0, Math.floor(top / ROW_HEIGHT) - parentRows)
+      const last = Math.min(entries.length - 1, Math.floor(bottom / ROW_HEIGHT) - parentRows)
       const inside = first <= last ? entries.slice(first, last + 1).map((e) => e.path) : []
       onSelect(Array.from(new Set([...base, ...inside])), inside[inside.length - 1] ?? cursor)
     }
@@ -229,7 +239,7 @@ export function FileList(props: Props) {
       setMarquee(null)
 
       if (!dragging && !additive) {
-        onSelect([], cursor)
+        onSelect([], cursor === PARENT_CURSOR ? null : cursor)
       }
     }
 
@@ -295,7 +305,7 @@ export function FileList(props: Props) {
           <div className="empty" style={{color: 'var(--danger)'}}>
             {props.error}
           </div>
-        ) : entries.length === 0 && !props.loading ? (
+        ) : entries.length + parentRows === 0 && !props.loading ? (
           <div className="empty">
             <span>{props.emptyText}</span>
             {props.emptyAction && (
@@ -314,7 +324,30 @@ export function FileList(props: Props) {
           >
             {marquee && <div className="marquee" style={marquee} />}
             {virtualizer.getVirtualItems().map((row) => {
-              const entry = entries[row.index]
+              if (row.index < parentRows) {
+                return (
+                  <div
+                    key={PARENT_ROW_LABEL}
+                    className={parentSelected ? 'row parent selected cursor' : 'row parent'}
+                    data-path={props.parentPath ?? ''}
+                    data-dir={props.parentPath ? '1' : '0'}
+                    style={{transform: `translateY(${row.start}px)`}}
+                    onClick={() => onSelect([], PARENT_CURSOR)}
+                    onDoubleClick={props.onOpenParent}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      onContextMenu(e, null)
+                    }}
+                  >
+                    <div className="cell name" style={{width: columns.name}}>
+                      <FolderIcon />
+                      <span>{PARENT_ROW_LABEL}</span>
+                    </div>
+                  </div>
+                )
+              }
+
+              const entry = entries[row.index - parentRows]
               const link = isLink(entry)
               const classes = ['row', row.index % 2 === 1 ? 'odd' : 'even']
 
@@ -397,6 +430,11 @@ export function FileList(props: Props) {
                 </div>
               )
             })}
+          </div>
+        )}
+        {!props.error && parentRows > 0 && entries.length === 0 && !props.loading && (
+          <div className="empty">
+            <span>{props.emptyText}</span>
           </div>
         )}
       </div>
