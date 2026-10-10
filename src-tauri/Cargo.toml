@@ -1,6 +1,6 @@
 [package]
 name = "vaultra"
-version = "0.1.3"
+version = "1.0.0"
 description = "Vaultra - Cliente FTP/FTPS/SFTP moderno para Windows"
 authors = ["Vaultra"]
 edition = "2021"

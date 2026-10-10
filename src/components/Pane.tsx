@@ -58,6 +58,14 @@ export function Pane({tabId, side, style}: Props) {
   const pane = tab?.[side]
 
   useEffect(() => {
+    const current = document.activeElement
+
+    if (focused && (!current || current === document.body)) {
+      containerRef.current?.focus()
+    }
+  }, [focused])
+
+  useEffect(() => {
     setAddress(pane?.path ?? '')
   }, [pane?.path])
 

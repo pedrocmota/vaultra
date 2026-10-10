@@ -315,6 +315,24 @@ label {
   overflow: hidden;
   position: relative;
 }
+.tab.dragging {
+  opacity: 0.5;
+}
+.tab.drop-before::before,
+.tab.drop-after::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+.tab.drop-before::before {
+  left: -2px;
+}
+.tab.drop-after::after {
+  right: -2px;
+}
 .tab.active {
   background: var(--bg-elev);
   color: var(--text);

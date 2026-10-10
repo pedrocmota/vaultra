@@ -226,6 +226,7 @@ export interface AppStore {
   addTab: (tab: Tab) => void,
   removeTab: (tabId: string) => void,
   setActiveTab: (tabId: string) => void,
+  moveTab: (tabId: string, index: number) => void,
   updateTab: (tabId: string, patch: Partial<Tab> | ((tab: Tab) => Partial<Tab>)) => void,
   updatePane: (
     tabId: string,
@@ -284,6 +285,20 @@ export const useStore = create<AppStore>((set) => ({
       return {tabs, activeTabId}
     }),
   setActiveTab: (activeTabId) => set({activeTabId}),
+  moveTab: (tabId, index) =>
+    set((state) => {
+      const from = state.tabs.findIndex((tab) => tab.id === tabId)
+
+      if (from < 0) {
+        return {}
+      }
+
+      const tabs = state.tabs.filter((tab) => tab.id !== tabId)
+      const to = Math.max(0, Math.min(tabs.length, index > from ? index - 1 : index))
+      tabs.splice(to, 0, state.tabs[from])
+
+      return {tabs}
+    }),
   updateTab: (tabId, patch) =>
     set((state) => ({
       tabs: state.tabs.map((tab) =>
