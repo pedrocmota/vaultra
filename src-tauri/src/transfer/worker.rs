@@ -293,7 +293,7 @@ async fn plan_copy(
       target_size: existing.size,
       target_mtime: existing.mtime,
     };
-    policy = queue.ask_conflict(prompt).await?.action.as_policy();
+    policy = queue.ask_conflict(prompt).await?;
   }
   match resolve(policy, source, existing) {
     Resolution::Skip => Ok(None),
@@ -660,7 +660,7 @@ async fn plan_transfer(
       target_size: existing.size,
       target_mtime: existing.mtime,
     };
-    policy = queue.ask_conflict(prompt).await?.action.as_policy();
+    policy = queue.ask_conflict(prompt).await?;
   }
   match resolve(policy, source, existing) {
     Resolution::Skip => Ok(None),

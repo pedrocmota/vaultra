@@ -78,6 +78,11 @@ pub(super) struct Control {
   pub pausing: Arc<AtomicBool>,
 }
 
+struct PendingConflict {
+  session_id: String,
+  reply: oneshot::Sender<ConflictAnswer>,
+}
+
 pub struct TransferQueue {
   app: AppHandle,
   pub(super) sessions: Arc<SessionManager>,
@@ -85,7 +90,7 @@ pub struct TransferQueue {
   items: parking_lot::Mutex<Vec<TransferItem>>,
   history: parking_lot::Mutex<Vec<TransferItem>>,
   controls: parking_lot::Mutex<HashMap<String, Control>>,
-  conflicts: parking_lot::Mutex<HashMap<String, oneshot::Sender<ConflictAnswer>>>,
+  conflicts: parking_lot::Mutex<HashMap<String, PendingConflict>>,
   apply_all: parking_lot::Mutex<HashMap<String, ConflictPolicy>>,
   pub(super) throttle: Throttle,
   notify: Notify,
@@ -383,7 +388,9 @@ impl TransferQueue {
       control.token.cancel();
     }
     self.items.lock().retain(|i| i.id != id);
-    self.conflicts.lock().remove(id);
+    if self.conflicts.lock().remove(id).is_some() {
+      self.emit_conflicts_resolved(vec![id.to_string()]);
+    }
     self.changed();
   }
 
@@ -460,7 +467,8 @@ impl TransferQueue {
       control.token.cancel();
     }
     self.items.lock().clear();
-    self.conflicts.lock().clear();
+    let dropped: Vec<String> = self.conflicts.lock().drain().map(|(id, _)| id).collect();
+    self.emit_conflicts_resolved(dropped);
     self.changed();
   }
 
@@ -505,9 +513,48 @@ impl TransferQueue {
   }
 
   pub fn answer_conflict(&self, item_id: &str, answer: ConflictAnswer) -> bool {
-    match self.conflicts.lock().remove(item_id) {
-      Some(tx) => tx.send(answer).is_ok(),
-      None => false,
+    let mut conflicts = self.conflicts.lock();
+    let Some(pending) = conflicts.remove(item_id) else {
+      return false;
+    };
+    let siblings = if answer.apply_to_all {
+      self
+        .apply_all
+        .lock()
+        .insert(pending.session_id.clone(), answer.action.as_policy());
+      Self::take_session_conflicts(&mut conflicts, &pending.session_id)
+    } else {
+      Vec::new()
+    };
+    drop(conflicts);
+    let delivered = pending.reply.send(answer.clone()).is_ok();
+    let mut ids = vec![item_id.to_string()];
+    for (id, reply) in siblings {
+      let _ = reply.send(answer.clone());
+      ids.push(id);
+    }
+    self.emit_conflicts_resolved(ids);
+    delivered
+  }
+
+  fn take_session_conflicts(
+    conflicts: &mut HashMap<String, PendingConflict>,
+    session_id: &str,
+  ) -> Vec<(String, oneshot::Sender<ConflictAnswer>)> {
+    let ids: Vec<String> = conflicts
+      .iter()
+      .filter(|(_, pending)| pending.session_id == session_id)
+      .map(|(id, _)| id.clone())
+      .collect();
+    ids
+      .into_iter()
+      .filter_map(|id| conflicts.remove(&id).map(|pending| (id, pending.reply)))
+      .collect()
+  }
+
+  fn emit_conflicts_resolved(&self, ids: Vec<String>) {
+    if !ids.is_empty() {
+      let _ = self.app.emit("conflicts-resolved", ids);
     }
   }
 
@@ -524,23 +571,34 @@ impl TransferQueue {
       .unwrap_or_else(|| self.settings.get().default_conflict_policy)
   }
 
-  pub(super) async fn ask_conflict(&self, prompt: ConflictPrompt) -> VResult<ConflictAnswer> {
-    let (tx, rx) = oneshot::channel();
+  pub(super) async fn ask_conflict(&self, prompt: ConflictPrompt) -> VResult<ConflictPolicy> {
     let item_id = prompt.item_id.clone();
-    let session_id = prompt.session_id.clone();
-    self.conflicts.lock().insert(item_id.clone(), tx);
-    let _ = self.app.emit("conflict-prompt", prompt);
-    let answer = tokio::time::timeout(CONFLICT_TIMEOUT, rx)
-      .await
-      .map_err(|_| VError::Timeout("conflict prompt unanswered".into()))?
-      .map_err(|_| VError::Cancelled)?;
-    if answer.apply_to_all {
-      self
-        .apply_all
-        .lock()
-        .insert(session_id, answer.action.as_policy());
+    let rx = {
+      let mut conflicts = self.conflicts.lock();
+      if let Some(policy) = self.apply_all.lock().get(&prompt.session_id) {
+        return Ok(*policy);
+      }
+      let (tx, rx) = oneshot::channel();
+      conflicts.insert(
+        item_id.clone(),
+        PendingConflict {
+          session_id: prompt.session_id.clone(),
+          reply: tx,
+        },
+      );
+      let _ = self.app.emit("conflict-prompt", prompt);
+      rx
+    };
+    match tokio::time::timeout(CONFLICT_TIMEOUT, rx).await {
+      Ok(Ok(answer)) => Ok(answer.action.as_policy()),
+      Ok(Err(_)) => Err(VError::Cancelled),
+      Err(_) => {
+        if self.conflicts.lock().remove(&item_id).is_some() {
+          self.emit_conflicts_resolved(vec![item_id]);
+        }
+        Err(VError::Timeout("conflict prompt unanswered".into()))
+      }
     }
-    Ok(answer)
   }
 
   pub(super) fn changed(&self) {

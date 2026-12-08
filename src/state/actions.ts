@@ -34,7 +34,16 @@ import {
   uniqueName
 } from '@/lib/format'
 import {selectionAfterNavigation} from './selectionMemory'
-import {activeTab, createTab, t, tabById, useStore, type PaneSide, type Tab} from './store'
+import {
+  activeTab,
+  createTab,
+  t,
+  tabById,
+  useStore,
+  type Dialog,
+  type PaneSide,
+  type Tab
+} from './store'
 import {createTransferRefresher} from './transferRefresh'
 
 const store = useStore
@@ -98,6 +107,12 @@ async function subscribeEvents() {
   await listen<ConflictPrompt>('conflict-prompt', (event) =>
     store.getState().openDialog({kind: 'conflict', prompt: event.payload})
   )
+  await listen<string[]>('conflicts-resolved', (event) => {
+    const resolved = new Set(event.payload)
+    const isResolved = (dialog: Dialog) =>
+      dialog.kind === 'conflict' && resolved.has(dialog.prompt.itemId)
+    store.getState().closeDialogWhere(isResolved)
+  })
   await listen<QueueSnapshot>('queue-changed', (event) => {
     refreshCompletedTransfers(store.getState().queue.history, event.payload.history)
     store.getState().setQueue(event.payload)
