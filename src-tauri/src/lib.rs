@@ -1,4 +1,5 @@
 pub mod askpass;
+mod browser_features;
 mod clipboard;
 mod commands;
 mod credentials;
@@ -38,6 +39,9 @@ pub fn run() {
         .build(),
     )
     .setup(|app| {
+      if let Some(window) = app.get_webview_window("main") {
+        browser_features::disable(&window);
+      }
       let handle = app.handle().clone();
       let credentials: Arc<dyn credentials::CredentialStore> =
         Arc::new(credentials::PlatformCredentialStore::default());

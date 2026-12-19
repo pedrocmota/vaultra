@@ -1,36 +1,37 @@
+<p align="center">
+  <img src="docs/banner.png" alt="Vaultra main window" width="640">
+</p>
+
 # Vaultra
 
 FTP, FTPS and SFTP client for Windows.
 
-Two panels, one local and one remote. Drag files from one side to the other and that's it. You can save your servers, import them from FileZilla and WinSCP, pause and resume transfers and sync folders.
+Two panels, one local and one remote. Drag files from one side to the other and that's it.
 
-Files can also leave the app: drag them out of either panel and drop them on the desktop, Explorer or any program that accepts files. Remote files are downloaded at the moment you drop them. Ctrl+C and Ctrl+V work everywhere: between the two panels, inside the same server (remote to remote), between two connections, and with Explorer in both directions.
+## Features
 
-For SFTP it uses the OpenSSH that ships with Windows, so your ssh keys and config work without any extra setup.
+- FTP, FTPS (explicit and implicit) and SFTP
+- Site manager, with passwords stored in Windows Credential Manager
+- Import your sites from FileZilla and WinSCP
+- Several connections at once, in tabs
+- Drag files out to the desktop or Explorer, and Ctrl+C / Ctrl+V everywhere, Explorer included
+- Transfer queue with pause, resume, priorities and automatic retries
+- Edit remote files in your usual program and upload them when you save
+- Folder synchronization between local and remote
+- SFTP through the OpenSSH that ships with Windows, so your SSH keys, FIDO2 security keys and config work as they are
+- Dark and light themes, in English and Brazilian Portuguese
+
+## Download
+
+Get the installer from the [Releases](../../releases/latest) page. The `setup.exe` installs for your user only, without administrator rights.
+
+## Getting started
+
+1. Fill in host, username and password in the bar at the top and click **Quick connect**.
+2. To save the server, open the **Site manager** (Ctrl+S) and create a new site.
+3. Drag files between the two panels. Transfers show up in the queue at the bottom.
 
 ## Requirements
 
 - Windows 10 or 11
-- OpenSSH Client installed, if you want SFTP (Settings > Apps > Optional features)
-
-## Running the project
-
-You need Rust, Node.js and Yarn installed.
-
-```
-yarn install
-yarn tauri dev
-```
-
-To build the installer:
-
-```
-yarn tauri build
-```
-
-## Tests
-
-```
-cd src-tauri
-cargo test
-```
+- For SFTP: OpenSSH Client (Settings > Apps > Optional features)

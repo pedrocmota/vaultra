@@ -8,6 +8,7 @@ import {QuickConnectBar} from './components/QuickConnectBar'
 import {StatusBar} from './components/StatusBar'
 import {TabBar} from './components/TabBar'
 import {Toasts} from './components/Toasts'
+import {useContextMenuGuard} from './hooks/useContextMenuGuard'
 import {useBrowserShortcutGuard, useGlobalKeymap} from './hooks/useKeymap'
 import {browserShortcuts, globalKeymap} from './keybindings'
 import {createDropHighlighter, resolveDropTarget} from './lib/dropTarget'
@@ -71,6 +72,7 @@ export function App() {
     !dialogsOpen
   )
   useBrowserShortcutGuard(browserShortcuts)
+  useContextMenuGuard()
 
   useEffect(() => {
     let unlisten: (() => void) | null = null
