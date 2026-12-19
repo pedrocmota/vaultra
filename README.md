@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Vaultra main window" width="640">
+  <img src="docs/banner.png" alt="Vaultra main window" width="840">
 </p>
 
 # Vaultra
